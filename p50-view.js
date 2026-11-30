@@ -1,6 +1,8 @@
 "use strict";
 const el=id=>document.getElementById(id);
-const data=P50;
+const dual=typeof POLARITY!=="undefined";
+const datasets=dual?{forward:P50,reverse:POLARITY.reverse,final:POLARITY.final}:{forward:P50};
+let activeSet="forward",data=P50;
 const stops=[[-900,"#211958"],[-400,"#333b91"],[-200,"#1669aa"],[-80,"#1f9ab6"],[-20,"#96dbd8"],[0,"#faf9ed"],[20,"#fed88f"],[80,"#fda75f"],[200,"#f16a44"],[400,"#c23248"],[900,"#67133e"]];
 const rgb=hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));
 const colors=Array.from({length:1801},(_,i)=>{
@@ -22,11 +24,18 @@ function bracket(v,axis){
   return [j-1,(v-axis[j-1])/(axis[j]-axis[j-1])];
 }
 function blend(a,b,c,d,t,u){return (1-u)*((1-t)*a+t*b)+u*((1-t)*c+t*d);}
+function rawPoint(set,r,z){
+  if(z>set.z.at(-1))return {bz:null};
+  const [i,t]=bracket(r,set.r),[j,u]=bracket(z,set.z),v=set.raw;
+  const corners=[v[j][i],v[j][i+1],v[j+1][i],v[j+1][i+1]];
+  const weights=[(1-u)*(1-t),(1-u)*t,u*(1-t),u*t];
+  if(corners.some((b,n)=>b===null&&weights[n]>0))return {bz:null};
+  return {bz:blend(...corners,t,u),i,j,t,u};
+}
 function atPoint(x,z){
   const r=Math.abs(x);
   if(rawMode()){
-    const [i,t]=bracket(r,data.r),[j,u]=bracket(z,data.z),v=data.raw;
-    return {bz:blend(v[j][i],v[j][i+1],v[j+1][i],v[j+1][i+1],t,u),i,j,t,u};
+    return rawPoint(data,r,z);
   }
   const i=Math.min(103,Math.floor(4*r)),j=Math.min(83,Math.floor(4*z)),v=data.grid[state.group];
   const get=k=>blend(v[j][i][k],v[j][i+1][k],v[j+1][i][k],v[j+1][i+1][k],4*r-i,4*z-j);
@@ -44,7 +53,7 @@ function makeHeat(){
   const c=document.createElement("canvas");c.width=417;c.height=169;
   const ctx=c.getContext("2d"),img=ctx.createImageData(c.width,c.height);
   for(let j=0;j<c.height;j++)for(let i=0;i<c.width;i++){
-    const k=4*(j*c.width+i),rgb=color(atPoint((i-208)/8,21-j/8).bz);
+    const k=4*(j*c.width+i),b=atPoint((i-208)/8,21-j/8).bz,rgb=b===null?[213,218,215]:color(b);
     img.data.set(rgb,k);img.data[k+3]=255;
   }
   ctx.putImageData(img,0,0);return c;
@@ -77,19 +86,44 @@ function drawMap(){
   ctx.beginPath();ctx.arc(px(point.x),py(point.z),5,0,2*Math.PI);ctx.strokeStyle="white";ctx.lineWidth=4;ctx.stroke();ctx.strokeStyle="#10392c";ctx.lineWidth=1.8;ctx.stroke();
 }
 const fmt=v=>Number(v.toFixed(2)).toString();
+function comparison(x,z){
+  if(!dual)return;
+  const r=Math.abs(x),p=rawPoint(P50,r,z).bz,m=rawPoint(datasets.reverse,r,z).bz;
+  const paired=p!==null&&m!==null;
+  const gridValue=(grid)=>{
+    const i=Math.min(103,Math.floor(4*r)),j=Math.min(83,Math.floor(4*z));
+    return blend(grid[j][i][1],grid[j][i+1][1],grid[j+1][i][1],grid[j+1][i+1][1],4*r-i,4*z-j);
+  };
+  el("compareCoords").textContent="x = "+fmt(x)+" mm，z = "+fmt(z)+" mm · 统一以离开吸附面为正";
+  const values=[["正向 B₊",p],["反向 B₋",m],["换向分量 (B₊ − B₋)/2",paired?(p-m)/2:null],
+    ["未换向分量 (B₊ + B₋)/2",paired?(p+m)/2:null],["正向理想 Bz",gridValue(P50.grid.ideal)],["最终融合 Bz",gridValue(datasets.final.grid.fused)]];
+  el("compareGrid").innerHTML=values.map(([name,b])=>'<div><small>'+name+'</small><b>'+(b===null?'缺测':fmt(b)+' G')+'</b></div>').join("");
+  const atNode=data.r.includes(r)&&P50.z.includes(z);
+  el("compareNote").textContent=(x<0?"左侧为镜像。":"")+(atNode?"测量栏取对应原表记录。":"测量栏按带符号 Bz 插值。")+
+    (paired?"换向分量以正向通电为参考；未换向分量反映两次读数未完全反号的程度，其来源需独立测量判别。":
+    "此处缺少可定位的反向读数，无法给出配对结果。");
+}
 function result(){
   const {x,z}=point,r=Math.abs(x),f=atPoint(x,z),i=data.r.indexOf(r),j=data.z.indexOf(z);
-  const node=i>=0&&j>=0,flag=node&&(["0,22","2,0","2,2","2,20","11,22"].includes([z,r].join(",")));
+  comparison(x,z);
+  if(f.bz===null){
+    el("answer").innerHTML="<strong>缺少可定位读数 · 极性未定</strong><div>x = "+fmt(x)+" mm，z = "+fmt(z)+" mm</div><small>"+(z>19?"反向最高测量高度为 19 mm。":"反向第 7 组缺项位置未知，相关区间暂不插值。")+"</small>";return;
+  }
+  const node=i>=0&&j>=0&&data.raw[j][i]!==null;
+  const tentative=activeSet==="forward"?["0,22","2,0","2,2","2,20","11,22"]:activeSet==="reverse"?["17,0","17,2"]:[];
+  const flag=node&&tentative.includes([z,r].join(","));
   const sign=Math.abs(f.bz)<1e-9?"零 · 极性未定":f.bz>0?"N · 离开吸附面":"S · 朝向吸附面";
-  const raw=node?"第 "+(j+1)+" 组原表 "+data.labels[j][i]+(flag?"（待核）":""):"";
+  const raw=node?(activeSet==="final"?"同坐标双向配对值 "+fmt(data.raw[j][i])+" G":"第 "+(j+1)+" 组原表 "+data.labels[j][i]+(flag?"（待核）":"")):"";
   let source=rawMode()?(node?raw:"测点间双线性插值"):(state.group==="ideal"?"理想模型":"融合模型")+(node?"；同坐标"+raw:"");
   if(x<0)source+="；左侧为轴对称镜像";
+  if(activeSet!=="forward"&&!rawMode()&&z>19)source+="；超出反向测量高度，为模型外推";
   let detail;
   if(!rawMode())detail="Bx = "+fmt(f.bx)+" G，|B| = "+fmt(Math.hypot(f.bx,f.bz))+" G；极性取 Bz 的符号。";
-  else if(node)detail="原测点 r = "+r+" mm，z = "+z+" mm。探头记录法向分量 Bz。";
+  else if(node)detail="r = "+r+" mm，z = "+z+" mm。"+(activeSet==="final"?"该值由两笔带符号读数计算。":"探头记录法向分量 Bz。");
   else{
     const {i,j,t,u}=f,v=data.raw;
-    detail="下层 "+data.z[j]+" mm 两点为 "+v[j][i]+"、"+v[j][i+1]+" G；上层 "+data.z[j+1]+" mm 两点为 "+v[j+1][i]+"、"+v[j+1][i+1]+" G。先沿 r 按 "+fmt(t)+" 插值，再沿 z 按 "+fmt(u)+" 插值。";
+    const pair=row=>row.slice(i,i+2).map(b=>b===null?"缺测":fmt(b)).join("、");
+    detail="下层 "+data.z[j]+" mm 两点为 "+pair(v[j])+" G；上层 "+data.z[j+1]+" mm 两点为 "+pair(v[j+1])+" G。先沿 r 按 "+fmt(t)+" 插值，再沿 z 按 "+fmt(u)+" 插值。";
   }
   el("answer").innerHTML='<strong>'+sign+'　'+fmt(f.bz)+' G</strong><div>x = '+fmt(x)+' mm，z = '+fmt(z)+' mm　·　Bz = '+fmt(f.bz/10)+' mT</div><small>'+source+'。'+detail+'</small>';
 }
@@ -108,7 +142,8 @@ el("map").onclick=e=>{
   }
   selectPoint(+x.toFixed(2),+z.toFixed(2));
 };
-const scene=createMagnetScene(data,cssColor);
+const scenes=new Map();
+let scene;
 function fallback(ctx,w,h){
   const scale=Math.min(w/66,h/62)*state.zoom,c=Math.cos(state.angle),s=Math.sin(state.angle),
     ce=Math.cos(state.elevation),se=Math.sin(state.elevation);
@@ -147,12 +182,34 @@ const methods={
 };
 function show(group){
   state.group=group;
+  if(!scenes.has(activeSet))scenes.set(activeSet,createMagnetScene(data,cssColor));
+  scene=scenes.get(activeSet);
+  el("cut").disabled=!scene;
   document.querySelectorAll("[data-mode]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.mode===group));
   el("method").textContent=methods[group];
-  el("quality").textContent=group==="fused"?"融合模型与 224 个测点的均方根偏差为 "+data.stats.rmse+" G；逐个留出整组高度选择正则化系数时，验证均方根误差为 "+data.stats.cv+" G。":group==="ideal"?"未知匝数、铁材磁导率及线圈窗口会影响绝对数值。相关尺寸假设见下方参数。":"测点间显示插值；插值分辨率不代表探头的测量精度。";
-  el("volumeNote").textContent=group==="observed"?"彩点为原测线上的 224 个 Bz 读数。空间曲线仅用这些读数在轴对称、无电流空气假设下重建，未引入理想场；留一高度验证误差 "+data.observedStats.cv+" G。":"轨迹表示空气中的磁感线，颜色对应沿线 Bz，与左图共用色标。箭头指向磁场方向；剖开可查看中心铁芯、线圈与外磁轭。";
+  el("quality").textContent=group==="fused"?"融合模型与 "+data.measurements.length+" 个"+(activeSet==="final"?"配对值":"测点")+"的均方根偏差为 "+data.stats.rmse+" G；逐个留出整组高度选择正则化系数时，验证均方根误差为 "+data.stats.cv+" G。":group==="ideal"?"未知匝数、铁材磁导率及线圈窗口会影响绝对数值。相关尺寸假设见下方参数。":"测点间显示插值；插值分辨率不代表探头的测量精度。";
+  if(activeSet==="final"&&group==="observed")el("method").textContent="实心点显示同一位置的换向分量 (B₊ − B₋)/2，空心点为镜像。点间按四角配对值插值；灰色为无配对数据区域。";
+  el("volumeNote").textContent=group==="observed"?"彩点为 "+data.measurements.length+" 个"+(activeSet==="final"?"双向配对值":"可定位的原始读数")+"。空间曲线仅用这些数值在轴对称、无电流空气假设下重建；留一高度验证误差 "+data.observedStats.cv+" G。":"轨迹表示空气中的磁感线，颜色对应沿线 Bz，与左图共用色标。箭头指向磁场方向；剖开可查看中心铁芯、线圈与外磁轭。";
   heat=makeHeat();drawMap();draw3d();result();
 }
-document.querySelectorAll("[data-mode]").forEach(b=>b.onclick=()=>{history.replaceState(null,"","#"+b.dataset.mode);show(b.dataset.mode);});
-show(Object.hasOwn(methods,location.hash.slice(1))?location.hash.slice(1):"fused");
+function switchView(set,mode,writeHash){
+  activeSet=set;data=datasets[set];
+  if(dual){
+    document.querySelectorAll("[data-set]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.set===set));
+    el("overview").textContent={forward:"正向通电 · 16 个高度，224 个测点，覆盖 z = 0–21 mm。",
+      reverse:"反向通电 · 15 个高度，209 笔记录；196 笔可定位。灰色区域缺少可定位读数。",
+      final:"以正向通电为参考 · 196 对同点读数提取换向分量，再结合线性理想场拟合。未换向分量的均方根为 "+POLARITY.summary.evenRms+" G。"}[set];
+    document.querySelector('[data-mode="observed"]').textContent=set==="final"?"仅实测配对":"仅实测";
+    el("unresolved").textContent=POLARITY.unresolved.join("、");
+  }
+  if(writeHash)history.replaceState(null,"","#"+(dual?set+"/":"")+mode);
+  show(mode);
+}
+document.querySelectorAll("[data-mode]").forEach(b=>b.onclick=()=>switchView(activeSet,b.dataset.mode,true));
+document.querySelectorAll("[data-set]").forEach(b=>b.onclick=()=>switchView(b.dataset.set,state.group,true));
+function fromHash(){
+  const [a,b]=location.hash.slice(1).split("/");
+  switchView(Object.hasOwn(datasets,a)?a:dual?"final":"forward",Object.hasOwn(methods,b)?b:Object.hasOwn(methods,a)?a:"fused",false);
+}
+fromHash();window.addEventListener("hashchange",fromHash);
 new ResizeObserver(()=>{drawMap();draw3d();}).observe(document.querySelector(".layout"));
