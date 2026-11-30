@@ -40,13 +40,14 @@ function createMagnetScene(data, colorFor) {
   }
   function body(cut){
     const assembly=new T.Group();
-    assembly.add(annulus(0,20,-25,-21,cut,steel),annulus(18,20,-21,0,cut,steel),
-      annulus(0,9,-21,0,cut,core));
+    const [outer,pole,wall,height,floor,wi,wo,bottom,top]=data.geometry||[20,9,18,25,21,10,17,20,1];
+    assembly.add(annulus(0,outer,-height,-floor,cut,steel),annulus(wall,outer,-floor,0,cut,steel),
+      annulus(0,pole,-floor,0,cut,core));
     // Representative layers on the exposed cut; dimensions of the winding pack are fixed.
     for(let k=0;k<26;k++){
-      const pitch=19/26,z=-20+k*pitch;
-      assembly.add(annulus(10,17,z,z+pitch-.15,cut,copper),
-        annulus(10.04,16.95,z+pitch-.15,z+pitch,cut,insulation));
+      const pitch=(bottom-top)/26,z=-bottom+k*pitch;
+      assembly.add(annulus(wi,wo,z,z+pitch-.15,cut,copper),
+        annulus(wi+.04,wo-.05,z+pitch-.15,z+pitch,cut,insulation));
     }
     return assembly;
   }
