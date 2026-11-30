@@ -75,6 +75,14 @@ function drawMap(){
       ctx.fillStyle="#233d48bb";ctx.beginPath();ctx.arc(px(r),py(z),1.6,0,Math.PI*2);ctx.fill();
       if(r){ctx.strokeStyle="#29475c88";ctx.beginPath();ctx.arc(px(-r),py(z),1.5,0,Math.PI*2);ctx.stroke();}
     }
+    if(activeSet!=="forward"){
+      const {r,z}=POLARITY.repair;
+      for(const sign of [-1,1]){
+        const x=px(sign*r),y=py(z);
+        ctx.fillStyle="#fff";ctx.strokeStyle="#112f30";ctx.lineWidth=1.6;
+        ctx.beginPath();ctx.moveTo(x,y-4);ctx.lineTo(x+4,y);ctx.lineTo(x,y+4);ctx.lineTo(x-4,y);ctx.closePath();ctx.fill();ctx.stroke();
+      }
+    }
   }
   ctx.setLineDash([3,4]);ctx.beginPath();ctx.moveTo(px(0),py(0));ctx.lineTo(px(0),py(21));ctx.stroke();ctx.setLineDash([]);
   ctx.strokeStyle="#61736b";ctx.strokeRect(left,top,width,height);
@@ -86,6 +94,13 @@ function drawMap(){
   ctx.beginPath();ctx.arc(px(point.x),py(point.z),5,0,2*Math.PI);ctx.strokeStyle="white";ctx.lineWidth=4;ctx.stroke();ctx.strokeStyle="#10392c";ctx.lineWidth=1.8;ctx.stroke();
 }
 const fmt=v=>Number(v.toFixed(2)).toString();
+function repairSource(r,z){
+  const point=POLARITY.repair;
+  if(Math.abs(z-point.z)>=1)return "";
+  if(r===point.r&&z===point.z)return "反向第 7 组此点为模型补值。";
+  if(Math.abs(r-point.r)<2)return "插值含反向第 7 组模型补值。";
+  return "反向第 7 组读数按原顺序推定半径。";
+}
 function comparison(x,z){
   if(!dual)return;
   const r=Math.abs(x),p=rawPoint(P50,r,z).bz,m=rawPoint(datasets.reverse,r,z).bz;
@@ -99,7 +114,7 @@ function comparison(x,z){
     ["未换向分量 (B₊ + B₋)/2",paired?(p+m)/2:null],["正向理想 Bz",gridValue(P50.grid.ideal)],["最终融合 Bz",gridValue(datasets.final.grid.fused)]];
   el("compareGrid").innerHTML=values.map(([name,b])=>'<div><small>'+name+'</small><b>'+(b===null?'缺测':fmt(b)+' G')+'</b></div>').join("");
   const atNode=data.r.includes(r)&&P50.z.includes(z);
-  el("compareNote").textContent=(x<0?"左侧为镜像。":"")+(atNode?"测量栏取对应原表记录。":"测量栏按带符号 Bz 插值。")+
+  el("compareNote").textContent=(x<0?"左侧为镜像。":"")+(repairSource(r,z)||(atNode?"测量栏取对应原表记录。":"测量栏按带符号 Bz 插值。"))+
     (paired?"换向分量以正向通电为参考；未换向分量反映两次读数未完全反号的程度，其来源需独立测量判别。":
     "此处缺少可定位的反向读数，无法给出配对结果。");
 }
@@ -107,19 +122,21 @@ function result(){
   const {x,z}=point,r=Math.abs(x),f=atPoint(x,z),i=data.r.indexOf(r),j=data.z.indexOf(z);
   comparison(x,z);
   if(f.bz===null){
-    el("answer").innerHTML="<strong>缺少可定位读数 · 极性未定</strong><div>x = "+fmt(x)+" mm，z = "+fmt(z)+" mm</div><small>"+(z>19?"反向最高测量高度为 19 mm。":"反向第 7 组缺项位置未知，相关区间暂不插值。")+"</small>";return;
+    el("answer").innerHTML="<strong>缺少可定位读数 · 极性未定</strong><div>x = "+fmt(x)+" mm，z = "+fmt(z)+" mm</div><small>反向最高测量高度为 19 mm。</small>";return;
   }
   const node=i>=0&&j>=0&&data.raw[j][i]!==null;
   const tentative=activeSet==="forward"?["0,22","2,0","2,2","2,20","11,22"]:activeSet==="reverse"?["17,0","17,2"]:[];
   const flag=node&&tentative.includes([z,r].join(","));
   const sign=Math.abs(f.bz)<1e-9?"零 · 极性未定":f.bz>0?"N · 离开吸附面":"S · 朝向吸附面";
-  const raw=node?(activeSet==="final"?"同坐标双向配对值 "+fmt(data.raw[j][i])+" G":"第 "+(j+1)+" 组原表 "+data.labels[j][i]+(flag?"（待核）":"")):"";
+  const synthetic=activeSet!=="forward"&&r===POLARITY.repair.r&&z===POLARITY.repair.z;
+  const raw=node?(activeSet==="final"?"同坐标双向配对值 "+fmt(data.raw[j][i])+" G":synthetic?"模型补值 "+fmt(data.raw[j][i])+" G":"第 "+(j+1)+" 组原表 "+data.labels[j][i]+(flag?"（待核）":"")):"";
   let source=rawMode()?(node?raw:"测点间双线性插值"):(state.group==="ideal"?"理想模型":"融合模型")+(node?"；同坐标"+raw:"");
   if(x<0)source+="；左侧为轴对称镜像";
+  if(activeSet!=="forward")source+=" "+repairSource(r,z);
   if(activeSet!=="forward"&&!rawMode()&&z>19)source+="；超出反向测量高度，为模型外推";
   let detail;
   if(!rawMode())detail="Bx = "+fmt(f.bx)+" G，|B| = "+fmt(Math.hypot(f.bx,f.bz))+" G；极性取 Bz 的符号。";
-  else if(node)detail="r = "+r+" mm，z = "+z+" mm。"+(activeSet==="final"?"该值由两笔带符号读数计算。":"探头记录法向分量 Bz。");
+  else if(node)detail="r = "+r+" mm，z = "+z+" mm。"+(synthetic?(activeSet==="final"?"采用正向实测与反向估计计算。":"取留出整组的反向模型预测值。"):activeSet==="final"?"该值由两笔带符号读数计算。":"探头记录法向分量 Bz。");
   else{
     const {i,j,t,u}=f,v=data.raw;
     const pair=row=>row.slice(i,i+2).map(b=>b===null?"缺测":fmt(b)).join("、");
@@ -189,6 +206,7 @@ function show(group){
   el("method").textContent=methods[group];
   el("quality").textContent=group==="fused"?"融合模型与 "+data.measurements.length+" 个"+(activeSet==="final"?"配对值":"测点")+"的均方根偏差为 "+data.stats.rmse+" G；逐个留出整组高度选择正则化系数时，验证均方根误差为 "+data.stats.cv+" G。":group==="ideal"?"未知匝数、铁材磁导率及线圈窗口会影响绝对数值。相关尺寸假设见下方参数。":"测点间显示插值；插值分辨率不代表探头的测量精度。";
   if(activeSet==="final"&&group==="observed")el("method").textContent="实心点显示同一位置的换向分量 (B₊ − B₋)/2，空心点为镜像。点间按四角配对值插值；灰色为无配对数据区域。";
+  if(activeSet!=="forward"&&group==="observed")el("method").textContent+=" 菱形标出第 7 组含模型补值的节点。";
   el("volumeNote").textContent=group==="observed"?"彩点为 "+data.measurements.length+" 个"+(activeSet==="final"?"双向配对值":"可定位的原始读数")+"。空间曲线仅用这些数值在轴对称、无电流空气假设下重建；留一高度验证误差 "+data.observedStats.cv+" G。":"轨迹表示空气中的磁感线，颜色对应沿线 Bz，与左图共用色标。箭头指向磁场方向；剖开可查看中心铁芯、线圈与外磁轭。";
   heat=makeHeat();drawMap();draw3d();result();
 }
@@ -197,10 +215,12 @@ function switchView(set,mode,writeHash){
   if(dual){
     document.querySelectorAll("[data-set]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.set===set));
     el("overview").textContent={forward:"正向通电 · 16 个高度，224 个测点，覆盖 z = 0–21 mm。",
-      reverse:"反向通电 · 15 个高度，209 笔记录；196 笔可定位。灰色区域缺少可定位读数。",
-      final:"以正向通电为参考 · 196 对同点读数提取换向分量，再结合线性理想场拟合。未换向分量的均方根为 "+POLARITY.summary.evenRms+" G。"}[set];
-    document.querySelector('[data-mode="observed"]').textContent=set==="final"?"仅实测配对":"仅实测";
-    el("unresolved").textContent=POLARITY.unresolved.join("、");
+      reverse:"反向通电 · 15 个高度，209 笔读数和 1 个模型补值。第 7 组的 13 笔读数按原顺序推定半径。",
+      final:"以正向通电为参考 · 209 对仪表读数用于拟合；另 1 对含反向模型补值。全部 210 点的未换向分量均方根为 "+POLARITY.summary.evenRms+" G。"}[set];
+    document.querySelector('[data-mode="observed"]').textContent=set==="final"?"配对数据与补点":set==="reverse"?"实测数据与补点":"仅实测";
+    const repair=POLARITY.repair;
+    el("unresolved").textContent=repair.sequence.join("、");
+    el("repairMethod").textContent="剔除第 7 组后，以其余 14 组拟合反向场，在 z = 6 mm 逐一尝试 14 个缺项位置。保持 13 笔原始读数顺序，取与预测剖面均方根偏差最小的位置 r = "+repair.r+" mm（"+Math.min(...repair.errors)+" G），补入 "+repair.bz+" G。仅按上下两层线性插值比较，最佳位置为 r = "+repair.adjacentBest+" mm，因此缺项位置仍属模型推定。";
   }
   if(writeHash)history.replaceState(null,"","#"+(dual?set+"/":"")+mode);
   show(mode);
@@ -212,4 +232,9 @@ function fromHash(){
   switchView(Object.hasOwn(datasets,a)?a:dual?"final":"forward",Object.hasOwn(methods,b)?b:Object.hasOwn(methods,a)?a:"fused",false);
 }
 fromHash();window.addEventListener("hashchange",fromHash);
+const coordinates=new URLSearchParams(location.search);
+if(coordinates.has("x")&&coordinates.has("z")){
+  const x=Number(coordinates.get("x")),z=Number(coordinates.get("z"));
+  if(Math.abs(x)<=26&&z>=0&&z<=21)selectPoint(x,z);
+}
 new ResizeObserver(()=>{drawMap();draw3d();}).observe(document.querySelector(".layout"));
