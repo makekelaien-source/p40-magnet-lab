@@ -7,6 +7,7 @@
 <h1>P50/30 双向磁场对照</h1><p>吸盘外径 50 mm · 高 30 mm · 中心极直径 23 mm · 24 V / 270 mA</p>
 <nav class="sets" aria-label="通电方向与综合结果"><button data-set="forward">正向充电</button><button data-set="reverse">反向充电</button><button data-set="final">最终综合版</button></nav>
 <p id="overview"></p>
+<p><a href="p50-complete-1mm.csv" download>下载完整 1 mm 网格 CSV（594 点，含正反向数值及来源）</a></p>
 <nav aria-label="磁场数据来源"><button data-mode="ideal">理想计算</button><button data-mode="fused">实测与计算融合</button><button data-mode="observed">仅实测</button></nav>
 <div class="layout"><article><h2>轴向磁场截面</h2><p class="sub">颜色表示 Bz（G）。点击取点，左半面按轴对称镜像。</p><canvas class="canvas" id="map" aria-label="磁场截面，可用下方坐标查询"></canvas>
 <div class="legend" id="legend"></div><small>蓝色为 S（朝向吸附面），红色为 N（离开吸附面）。刻度间连续渐变，两端颜色封顶。</small>
@@ -17,10 +18,11 @@
 <article id="comparison" style="margin-top:14px"><h2>同一点的换向对照</h2><div id="compareCoords" class="muted"></div><div class="metrics" id="compareGrid"></div><p id="compareNote"></p></article>
 <details open><summary>当前图怎样计算</summary><p id="method"></p><p id="quality"></p></details>
 <details><summary>测量坐标、待核记录与模型参数</summary>
+<p>完整网格覆盖 r = 0–26 mm、z = 0–21 mm。测量范围内按实际半径与高度间距双线性插值。反向在每个原测半径按 B₋(r,19) + M₋(r,z) − M₋(r,19) 补出 z = 20、21 mm，其中 M₋ 为反向融合模型。再沿半径和高度插值。换向与未换向分量分别取正反向场的半差与半和。以 17 mm 为边界，留出已知的 19 mm 整层检验同一方法，14 点的均方根误差为 <span id="extensionScore"></span> G。</p>
 <p>正向 16 组高度依次为 0–9、11、13、15、17、19、21 mm。每组沿同一条半径在 0、2、…、26 mm 取 14 点，共 224 点。依此前仪表单位采用 G，按探头沿 +z 测量处理。1 G = 0.1 mT。表内零值保留原标记，零值对应的法向极性未定。</p>
 <p>正向工作簿注明前四组取自照片，第 5–16 组沿用口述记录。第 1 组 r=22、第 3 组 r=0、2、20 及第 11 组 r=22 mm 为暂读；第 6 组沿用表内删除 N36 后的排列。测点间的插值和对称面另一侧的镜像均作相应标注。</p>
 <p>反向沿用上一轮高度顺序，第 15 组对应 19 mm，第 7 组对应 6 mm。第 5 组 r=20 mm 采用更正值 N59；第 14 组 r=0、2 mm 均保留 S118。</p>
 <p id="repairMethod"></p><p>第 7 组原始顺序为 <span id="unresolved"></span>。模型拟合与误差统计采用 209 笔仪表读数，其中 13 笔的半径按上述方案定位。按高度留组的误差以这套位置为前提。补值仅用于补全截面、插值和双向分量计算。</p>
 <p>理想模型假设稳态直流、无遮挡空气域、线性铁材 μr = 1000；假设回磁壳内半径 22.5 mm、底厚 5 mm。线圈窗 r=12.5–21.5 mm，z=−24 至 −1 mm。按铜电阻率 0.01724 Ω·mm²/m、填充率 55%、平均匝长 π×34 mm，结合 R=24/0.270 Ω 估计约 2344 匝。标称 60 kgf 为接触保持力，本模型未以它标定开放空间场强。</p>
 <p>轴对称磁通函数 ψ = rAφ 满足 Bz = (1/r)∂ψ/∂r，Br = −(1/r)∂ψ/∂z；轴线上 Br = 0。磁感线沿 ψ 等值线绘制。热图和模型读数在 0.25 mm 显示网格间插值。<a href="https://doc.comsol.com/6.3/doc/com.comsol.help.acdc/acdc_ug_theory.05.27.html">轴对称磁通函数说明</a></p></details>
-</main><script src="vendor/three-r160.min.js"></script><script src="p40-scene.js"></script><script src="p50-data.js?v=1"></script><script src="p50-polarity-data.js?v=group7"></script><script src="p50-view.js?v=group7"></script></body></html>
+</main><script src="vendor/three-r160.min.js"></script><script src="p40-scene.js"></script><script src="p50-data.js?v=1"></script><script src="p50-polarity-data.js?v=fullgrid"></script><script src="p50-view.js?v=fullgrid"></script></body></html>

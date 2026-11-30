@@ -76,6 +76,8 @@ function drawMap(){
       if(r){ctx.strokeStyle="#29475c88";ctx.beginPath();ctx.arc(px(-r),py(z),1.5,0,Math.PI*2);ctx.stroke();}
     }
     if(activeSet!=="forward"){
+      ctx.save();ctx.setLineDash([5,3]);ctx.strokeStyle="#405c65";
+      ctx.beginPath();ctx.moveTo(px(-26),py(19));ctx.lineTo(px(26),py(19));ctx.stroke();ctx.restore();
       const {r,z}=POLARITY.repair;
       for(const sign of [-1,1]){
         const x=px(sign*r),y=py(z);
@@ -95,6 +97,7 @@ function drawMap(){
 }
 const fmt=v=>Number(v.toFixed(2)).toString();
 function repairSource(r,z){
+  if(z>19)return "反向 Bz 由 19 mm 实测边界与融合模型的高度变化量外推。";
   const point=POLARITY.repair;
   if(Math.abs(z-point.z)>=1)return "";
   if(r===point.r&&z===point.z)return "反向第 7 组此点为模型补值。";
@@ -129,14 +132,15 @@ function result(){
   const flag=node&&tentative.includes([z,r].join(","));
   const sign=Math.abs(f.bz)<1e-9?"零 · 极性未定":f.bz>0?"N · 离开吸附面":"S · 朝向吸附面";
   const synthetic=activeSet!=="forward"&&r===POLARITY.repair.r&&z===POLARITY.repair.z;
-  const raw=node?(activeSet==="final"?"同坐标双向配对值 "+fmt(data.raw[j][i])+" G":synthetic?"模型补值 "+fmt(data.raw[j][i])+" G":"第 "+(j+1)+" 组原表 "+data.labels[j][i]+(flag?"（待核）":"")):"";
-  let source=rawMode()?(node?raw:"测点间双线性插值"):(state.group==="ideal"?"理想模型":"融合模型")+(node?"；同坐标"+raw:"");
+  const extended=activeSet!=="forward"&&z>19;
+  const raw=node?(activeSet==="final"?"同坐标双向配对值 "+fmt(data.raw[j][i])+" G":extended?"边界锚定外推 "+fmt(data.raw[j][i])+" G":synthetic?"模型补值 "+fmt(data.raw[j][i])+" G":"第 "+(j+1)+" 组原表 "+data.labels[j][i]+(flag?"（待核）":"")):"";
+  let source=rawMode()?(node?raw:extended?"外推区双线性插值":"测点间双线性插值"):(state.group==="ideal"?"理想模型":"融合模型")+(node?"；同坐标"+raw:"");
   if(x<0)source+="；左侧为轴对称镜像";
   if(activeSet!=="forward")source+=" "+repairSource(r,z);
   if(activeSet!=="forward"&&!rawMode()&&z>19)source+="；超出反向测量高度，为模型外推";
   let detail;
   if(!rawMode())detail="Bx = "+fmt(f.bx)+" G，|B| = "+fmt(Math.hypot(f.bx,f.bz))+" G；极性取 Bz 的符号。";
-  else if(node)detail="r = "+r+" mm，z = "+z+" mm。"+(synthetic?(activeSet==="final"?"采用正向实测与反向估计计算。":"取留出整组的反向模型预测值。"):activeSet==="final"?"该值由两笔带符号读数计算。":"探头记录法向分量 Bz。");
+  else if(node)detail="r = "+r+" mm，z = "+z+" mm。"+(extended?(activeSet==="final"?"按正反向数据的半差计算；反向为外推值。":"按 B₋(19) + M₋(z) − M₋(19) 计算。"):synthetic?(activeSet==="final"?"采用正向实测与反向估计计算。":"取留出整组的反向模型预测值。"):activeSet==="final"?"该值由两笔带符号读数计算。":"探头记录法向分量 Bz。");
   else{
     const {i,j,t,u}=f,v=data.raw;
     const pair=row=>row.slice(i,i+2).map(b=>b===null?"缺测":fmt(b)).join("、");
@@ -205,8 +209,8 @@ function show(group){
   document.querySelectorAll("[data-mode]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.mode===group));
   el("method").textContent=methods[group];
   el("quality").textContent=group==="fused"?"融合模型与 "+data.measurements.length+" 个"+(activeSet==="final"?"配对值":"测点")+"的均方根偏差为 "+data.stats.rmse+" G；逐个留出整组高度选择正则化系数时，验证均方根误差为 "+data.stats.cv+" G。":group==="ideal"?"未知匝数、铁材磁导率及线圈窗口会影响绝对数值。相关尺寸假设见下方参数。":"测点间显示插值；插值分辨率不代表探头的测量精度。";
-  if(activeSet==="final"&&group==="observed")el("method").textContent="实心点显示同一位置的换向分量 (B₊ − B₋)/2，空心点为镜像。点间按四角配对值插值；灰色为无配对数据区域。";
-  if(activeSet!=="forward"&&group==="observed")el("method").textContent+=" 菱形标出第 7 组含模型补值的节点。";
+  if(activeSet==="final"&&group==="observed")el("method").textContent="实心点显示同一位置的换向分量 (B₊ − B₋)/2，空心点为镜像。点间按四角配对值插值。";
+  if(activeSet!=="forward"&&group==="observed")el("method").textContent+=" 菱形为第 7 组模型补点，19 mm 虚线上方采用边界锚定外推。";
   el("volumeNote").textContent=group==="observed"?"彩点为 "+data.measurements.length+" 个"+(activeSet==="final"?"双向配对值":"可定位的原始读数")+"。空间曲线仅用这些数值在轴对称、无电流空气假设下重建；留一高度验证误差 "+data.observedStats.cv+" G。":"轨迹表示空气中的磁感线，颜色对应沿线 Bz，与左图共用色标。箭头指向磁场方向；剖开可查看中心铁芯、线圈与外磁轭。";
   heat=makeHeat();drawMap();draw3d();result();
 }
@@ -215,10 +219,11 @@ function switchView(set,mode,writeHash){
   if(dual){
     document.querySelectorAll("[data-set]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.set===set));
     el("overview").textContent={forward:"正向通电 · 16 个高度，224 个测点，覆盖 z = 0–21 mm。",
-      reverse:"反向通电 · 15 个高度，209 笔读数和 1 个模型补值。第 7 组的 13 笔读数按原顺序推定半径。",
-      final:"以正向通电为参考 · 209 对仪表读数用于拟合；另 1 对含反向模型补值。全部 210 点的未换向分量均方根为 "+POLARITY.summary.evenRms+" G。"}[set];
+      reverse:"反向通电 · 209 笔仪表读数，1 个第 7 组模型补值，20 和 21 mm 两层共 28 个外推节点。点间可连续查询。",
+      final:"以正向通电为参考 · 209 对仪表读数用于拟合。完整 1 mm 网格共 594 点，未换向分量均方根为 "+POLARITY.summary.gridEvenRms+" G；仅取仪表配对点为 "+POLARITY.summary.measuredEvenRms+" G。"}[set];
     document.querySelector('[data-mode="observed"]').textContent=set==="final"?"配对数据与补点":set==="reverse"?"实测数据与补点":"仅实测";
     const repair=POLARITY.repair;
+    el("extensionScore").textContent=POLARITY.summary.extrapTestRms;
     el("unresolved").textContent=repair.sequence.join("、");
     el("repairMethod").textContent="剔除第 7 组后，以其余 14 组拟合反向场，在 z = 6 mm 逐一尝试 14 个缺项位置。保持 13 笔原始读数顺序，取与预测剖面均方根偏差最小的位置 r = "+repair.r+" mm（"+Math.min(...repair.errors)+" G），补入 "+repair.bz+" G。仅按上下两层线性插值比较，最佳位置为 r = "+repair.adjacentBest+" mm，因此缺项位置仍属模型推定。";
   }
